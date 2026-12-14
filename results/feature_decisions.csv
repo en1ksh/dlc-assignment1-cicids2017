@@ -1,0 +1,79 @@
+,action,reason,single_feat_AUC,session_bal_acc
+Destination Port,drop,identifier / service shortcut (A.3),0.5244,0.2095
+Flow Duration,keep,,0.6264,0.2037
+Total Fwd Packets,keep,,0.5594,0.1907
+Total Backward Packets,keep,,0.5915,0.1866
+Total Length of Fwd Packets,keep,,0.5038,0.2227
+Total Length of Bwd Packets,keep,,0.6531,0.201
+Fwd Packet Length Max,keep,,0.5181,0.222
+Fwd Packet Length Min,keep,,0.7199,0.2096
+Fwd Packet Length Mean,keep,,0.518,0.2184
+Fwd Packet Length Std,keep,,0.6318,0.182
+Bwd Packet Length Max,keep,,0.6819,0.1995
+Bwd Packet Length Min,keep,,0.6617,0.1943
+Bwd Packet Length Mean,keep,,0.6789,0.1948
+Bwd Packet Length Std,keep,,0.7385,0.1679
+Flow Bytes/s,keep,,0.5682,0.2076
+Flow Packets/s,keep,,0.6565,0.2007
+Flow IAT Mean,keep,,0.6597,0.204
+Flow IAT Std,keep,,0.6942,0.1882
+Flow IAT Max,keep,,0.6682,0.2004
+Flow IAT Min,keep,,0.6124,0.1766
+Fwd IAT Total,keep,,0.6503,0.2039
+Fwd IAT Mean,keep,,0.6796,0.2008
+Fwd IAT Std,keep,,0.7343,0.1761
+Fwd IAT Max,keep,,0.6901,0.1983
+Fwd IAT Min,keep,,0.6107,0.1859
+Bwd IAT Total,keep,,0.5785,0.1935
+Bwd IAT Mean,keep,,0.5917,0.1934
+Bwd IAT Std,keep,,0.6515,0.1736
+Bwd IAT Max,keep,,0.5984,0.1998
+Bwd IAT Min,keep,,0.5714,0.1737
+Fwd PSH Flags,keep,,0.5272,0.1501
+Bwd PSH Flags,drop,constant in Train,,
+Fwd URG Flags,keep,,0.5,0.1429
+Bwd URG Flags,drop,constant in Train,,
+Fwd Header Length,keep,,0.6062,0.1983
+Bwd Header Length,keep,,0.5952,0.195
+Fwd Packets/s,keep,,0.661,0.1999
+Bwd Packets/s,keep,,0.5622,0.2013
+Min Packet Length,keep,,0.7271,0.2091
+Max Packet Length,keep,,0.66,0.2127
+Packet Length Mean,keep,,0.6363,0.2158
+Packet Length Std,keep,,0.6855,0.1942
+Packet Length Variance,keep,,0.6855,0.1942
+FIN Flag Count,keep,,0.6061,0.1433
+SYN Flag Count,drop,exact duplicate of another column,0.5272,0.1501
+RST Flag Count,keep,,0.5002,0.1428
+PSH Flag Count,keep,,0.5282,0.1658
+ACK Flag Count,keep,,0.5605,0.1519
+URG Flag Count,keep,,0.5303,0.1577
+CWE Flag Count,drop,exact duplicate of another column,0.5,0.1429
+ECE Flag Count,keep,,0.5002,0.1428
+Down/Up Ratio,keep,,0.5101,0.1649
+Average Packet Size,keep,,0.6403,0.2166
+Avg Fwd Segment Size,keep,,0.518,0.2184
+Avg Bwd Segment Size,keep,,0.6789,0.1948
+Fwd Header Length.1,drop,exact duplicate of another column,0.6062,0.1983
+Fwd Avg Bytes/Bulk,drop,constant in Train,,
+Fwd Avg Packets/Bulk,drop,constant in Train,,
+Fwd Avg Bulk Rate,drop,constant in Train,,
+Bwd Avg Bytes/Bulk,drop,constant in Train,,
+Bwd Avg Packets/Bulk,drop,constant in Train,,
+Bwd Avg Bulk Rate,drop,constant in Train,,
+Subflow Fwd Packets,drop,exact duplicate of another column,0.5594,0.1907
+Subflow Fwd Bytes,keep,,0.5038,0.2227
+Subflow Bwd Packets,drop,exact duplicate of another column,0.5915,0.1866
+Subflow Bwd Bytes,keep,,0.6531,0.201
+Init_Win_bytes_forward,keep,,0.5865,0.2126
+Init_Win_bytes_backward,keep,,0.6659,0.1803
+act_data_pkt_fwd,keep,,0.5347,0.198
+min_seg_size_forward,keep,,0.5979,0.1809
+Active Mean,keep,,0.624,0.1589
+Active Std,keep,,0.5554,0.1504
+Active Max,keep,,0.6238,0.1591
+Active Min,keep,,0.6236,0.1597
+Idle Mean,keep,,0.7294,0.1646
+Idle Std,keep,,0.5427,0.1512
+Idle Max,keep,,0.7298,0.1695
+Idle Min,keep,,0.7275,0.1611
