@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DLC Assignment 1 — Leakage-free Intrusion Detection on CIC-IDS2017</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 10.2pt; line-height: 1.42; color: #1d1d1f; }
+  h1 { font-size: 18pt; margin: 0 0 4pt 0; line-height: 1.2; }
+  h2 { font-size: 13pt; margin: 18pt 0 6pt 0; padding-bottom: 3pt; border-bottom: 1.5px solid #2b4c7e; color: #2b4c7e; page-break-after: avoid; }
+  h3 { font-size: 10.8pt; margin: 11pt 0 4pt 0; page-break-after: avoid; }
+  p { margin: 0 0 6pt 0; }
+  ul, ol { margin: 0 0 6pt 0; padding-left: 18pt; }
+  li { margin-bottom: 2pt; }
+  .meta { color: #444; font-size: 9.8pt; margin-bottom: 10pt; }
+  .meta td { padding: 1pt 10pt 1pt 0; border: none; }
+  .repo { background: #eef3fa; border-left: 4px solid #2b4c7e; padding: 6pt 10pt; margin: 8pt 0 10pt 0; }
+  .repo a { color: #2b4c7e; font-weight: 600; }
+  table.t { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt 0; font-size: 9.2pt; page-break-inside: avoid; }
+  table.t th, table.t td { border: 1px solid #c9cfd8; padding: 3pt 5pt; text-align: left; }
+  table.t th { background: #f1f4f8; }
+  table.t td.n, table.t th.n { text-align: right; }
+  figure { margin: 6pt 0 10pt 0; page-break-inside: avoid; text-align: center; }
+  figure img { width: 100%; }
+  figcaption { font-size: 8.8pt; color: #555; margin-top: 2pt; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.8pt; background: #f3f3f3; padding: 0 2pt; }
+  .key { background: #fff8e6; border-left: 4px solid #e0a800; padding: 5pt 10pt; margin: 6pt 0 8pt 0; }
+  .small { font-size: 8.8pt; color: #555; }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Leakage-free Intrusion Detection on CIC-IDS2017</h1>
+<div class="meta">
+<table class="meta">
+<tr><td><b>Course</b></td><td>DLC: Deep Learning in Cybersecurity, Astana IT University, 2026–2027</td></tr>
+<tr><td><b>Assignment</b></td><td>Assignment 1 (1st Attestation, 25 points)</td></tr>
+<tr><td><b>Team</b></td><td>Li Erik, Mukhamedkali Damir, group CS-2412</td></tr>
+</table>
+</div>
+
+<div class="repo">
+<b>Code repository:</b> <a href="https://github.com/en1ksh/dlc-assignment1-cicids2017">https://github.com/en1ksh/dlc-assignment1-cicids2017</a><br>
+The main file is <code>Assignment1_CICIDS2017.ipynb</code>, an executed notebook with all outputs. Its source is <code>src/assignment1.py</code>, and metric exports are in <code>results/</code>.
+</div>
+
+<h2>Summary</h2>
+<p>We frame CIC-IDS2017 as binary flow classification (BENIGN vs ATTACK). The attack type is kept for analysis.
+The main design goal was an <b>honest evaluation with no data leakage</b>:</p>
+<ul>
+<li>splits are chronological blocks inside every capture day, not random rows;</li>
+<li>duplicates are removed across splits;</li>
+<li>the identifier-like <code>Destination Port</code> is dropped;</li>
+<li>a whole capture day (DDoS) is held out as an unseen-attack stress test.</li>
+</ul>
+<p>We compare Logistic Regression, HistGradientBoosting (HGB) and a residual PyTorch MLP over three seeds.</p>
+<ul>
+<li><b>Held-out test:</b> HGB and the MLP are tied at PR-AUC ≈ 0.95. Logistic Regression reaches 0.60.</li>
+<li><b>Unseen DDoS day:</b> the MLP degrades most gracefully, catching 54% of DDoS flows vs 31% for HGB.</li>
+<li><b>Remaining errors are structural:</b> a zero-shot attack (Heartbleed), bot traffic that is indistinguishable from benign web traffic at the single-flow level, and benign half-open connections that resemble slow DoS.</li>
+</ul>
+
+<h2>1. Data and environment</h2>
+<ul>
+<li><b>Dataset.</b> CIC-IDS2017, <code>MachineLearningCVE</code> CSV release (Sharafaldin et al., 2018): 8 capture files (Monday–Friday), 2,830,743 flows, 78 numeric flow features, 15 labels.
+The files were taken from an unmodified mirror of the official release (row count matches; SHA-256 hashes are printed in the notebook).
+The full dataset is used, with no subsampling.</li>
+<li><b>Hardware.</b> Apple M4 Pro, 24 GB RAM, CPU only (PyTorch with 8 threads). A full notebook run takes ≈ 12 min.</li>
+<li><b>Software.</b> Python 3.12, PyTorch 2.15, scikit-learn 1.10, pandas 3.1, NumPy 2.5.</li>
+</ul>
+
+<h2>2. Part A: data engineering and split audit</h2>
+<h3>2.1 Exploratory audit</h3>
+<table class="t">
+<tr><th>Check</th><th>Finding</th></tr>
+<tr><td>Class balance</td><td>80.3% BENIGN / 19.7% attacks (4.1 : 1). Highly uneven across attacks: DoS Hulk 231,073; PortScan 158,930; … Infiltration 36; SQL injection 21; Heartbleed 11.</td></tr>
+<tr><td>NaN / ±Inf</td><td>1,358 NaN (all in <code>Flow Bytes/s</code>); 4,376 +Inf (in <code>Flow Bytes/s</code> and <code>Flow Packets/s</code>); no −Inf. All of them come from flows with <code>Flow Duration</code> = 0 (division by zero).</td></tr>
+<tr><td>Constant / near-constant</td><td>8 constant columns (bulk-rate features, Bwd PSH/URG flags). 4 flag counts with ≥ 99.9% a single value.</td></tr>
+<tr><td>Duplicate columns</td><td>5 identical pairs, e.g. <code>Total Fwd Packets</code> = <code>Subflow Fwd Packets</code>, <code>Fwd PSH Flags</code> = <code>SYN Flag Count</code>, and the duplicated <code>Fwd Header Length</code>.</td></tr>
+<tr><td>Duplicate rows</td><td>308,381 exact duplicates (10.9%), concentrated in PortScan (43%), SSH-Patator (45%), FTP-Patator and DoS Hulk (25%). 698 feature vectors carry conflicting labels (7,020 rows).</td></tr>
+<tr><td>Negative values</td><td><code>Init_Win_bytes_*</code> = −1 in about 1–1.4M rows, a "not observed" sentinel that is kept as a value.</td></tr>
+</table>
+
+<h3>2.2 Leakage audit and feature decisions</h3>
+<ul>
+<li><b>Identifiers.</b> This release contains no Flow ID, IP addresses or Timestamp (checked explicitly).
+<code>Destination Port</code> is <b>dropped</b>: 12 of 15 labels use a single port 100% of the time (e.g. SSH-Patator → 22).
+The model would learn a service shortcut instead of attack behaviour.</li>
+<li><b>Feature probes (Train only).</b>
+  <ol>
+  <li>Single-feature ROC-AUC against the label. The maximum is 0.74, so no feature is a near-perfect label proxy.</li>
+  <li>A capture-session fingerprint: on benign traffic only, how well one feature identifies the capture day. The best balanced accuracy is 0.22 vs chance 0.14, so no feature encodes the session.</li>
+  </ol>
+  A pre-defined rule would have dropped <code>Init_Win_bytes_*</code> as a testbed artifact; it did not fire.</li>
+<li><b>Result.</b> 14 columns dropped (Destination Port, 8 constant in Train, 5 duplicates), <b>64 features kept</b>.
+Every decision, with its probe scores, is exported to <code>results/feature_decisions.csv</code>.</li>
+</ul>
+
+<h3>2.3 Leak-free split (70 / 15 / 15)</h3>
+<p>Network flows arrive in bursts. One attack session produces thousands of near-identical flows. A random row split therefore places near-copies in Train and Test and inflates the scores.</p>
+<ol>
+<li>The whole <b>Friday-Afternoon DDoS</b> capture is held out before any fitting. This is the <i>shift slice</i> for Part D.</li>
+<li>Each of the other 7 capture files is cut into <b>contiguous chronological blocks</b>: the first 70% of rows go to Train, the next 15% to Validation, the last 15% to Test. Rows are never shuffled across blocks.</li>
+<li><b>Zero overlap is proven in two ways.</b> First, the row ranges are strictly ordered in every file (train &lt; val &lt; test). Second, a feature-vector hash check: no Val/Test/Shift vector appears in Train. Exact duplicates were removed within each split, and evaluation rows identical to a Train row were removed (30,444 from Val, 24,322 from Test).</li>
+</ol>
+<p><b>Stated assumption:</b> this release has no timestamp, so row order is taken as approximate capture order. Attacks appear in contiguous runs consistent with the published schedule.</p>
+<table class="t">
+<tr><th>Split</th><th class="n">Rows (after dedup)</th><th class="n">Attacks</th><th class="n">Attack rate</th><th>Notes</th></tr>
+<tr><td>Train</td><td class="n">1,635,493</td><td class="n">267,230</td><td class="n">16.34%</td><td>contains DoS Hulk, slowloris, Slowhttptest, FTP-Patator and all Web attacks (absent elsewhere)</td></tr>
+<tr><td>Validation</td><td class="n">332,689</td><td class="n">17,186</td><td class="n">5.17%</td><td>PortScan, DoS GoldenEye, SSH-Patator, Bot, Infiltration (4 flows)</td></tr>
+<tr><td>Test</td><td class="n">341,384</td><td class="n">13,496</td><td class="n">3.95%</td><td>PortScan, DoS GoldenEye, SSH-Patator, Bot, <b>Heartbleed (only here, zero-shot)</b></td></tr>
+<tr><td>Shift (DDoS day)</td><td class="n">219,131</td><td class="n">128,014</td><td class="n">58.42%</td><td>DDoS never seen in training</td></tr>
+</table>
+<figure><img src="fig/f02_cell23.png"><figcaption>Figure 1. Attack-type share per split (log scale). Chronological blocks receive different attack mixes. This is a real distribution shift, not noise.</figcaption></figure>
+
+<h3>2.4 Preprocessing (fitted on Train only)</h3>
+<ol>
+<li>+Inf is replaced by the Train column maximum, because it means "extremely fast", not "unknown".</li>
+<li>NaN is filled by a median <code>SimpleImputer</code>.</li>
+<li><code>sign(x)·log1p(|x|)</code> compresses features spanning 8–9 orders of magnitude. It is stateless, so it cannot leak.</li>
+<li><code>StandardScaler</code>.</li>
+</ol>
+<p>Assertions confirm that the imputer and scaler saw exactly the Train rows. Validation, Test and Shift are only transformed.</p>
+
+<h2>3. Part B: classical baselines</h2>
+<p>All models use the same splits, the same preprocessing and the same threshold policy (Section 4.3). Hyper-parameters were selected by <b>validation PR-AUC</b>. Grids ran on a 300k stratified Train subsample; the chosen configuration was refitted on the full Train set.</p>
+<table class="t">
+<tr><th>Model</th><th>Grid</th><th>Selected</th><th class="n">Val PR-AUC</th></tr>
+<tr><td>Logistic Regression (<code>class_weight='balanced'</code>)</td><td>C ∈ {0.001, 0.01, 0.1, 1, 10}</td><td>C = 1.0</td><td class="n">0.858</td></tr>
+<tr><td>HistGradientBoosting (<code>class_weight='balanced'</code>, 300 rounds, L2 = 1)</td><td>learning_rate {0.05, 0.1} × max_depth {6, None} × min_samples_leaf {20, 200}</td><td>lr 0.1, depth None, leaf 20</td><td class="n">0.988</td></tr>
+</table>
+<p>HGB's internal early stopping was disabled, because it would draw its own random split of Train. Training time and inference latency are reported in Section 5.1.</p>
+
+<h2>4. Part C: PyTorch MLP</h2>
+<h3>4.1 Architecture</h3>
+<p><code>Linear(64→128) → BatchNorm1d → GELU → Dropout(0.2)</code>, then <b>2 residual blocks</b> [<code>Linear → BN → GELU → Dropout → Linear → BN</code> + skip, then GELU], then a bottleneck head <code>128 → 32 → 1</code>. The network has 79,809 trainable parameters.</p>
+<ul>
+<li><b>Justified architectural choice: residual connections.</b> Each block learns a correction to an identity path, so gradients reach early layers directly and the network stays stable under a large positive-class weight. <b>Cosine-annealing LR</b> is used with AdamW.</li>
+<li><b>Imbalance:</b> <code>BCEWithLogitsLoss(pos_weight = N_benign / N_attack)</code> computed on Train (≈ 5.1).</li>
+<li><b>Tuning:</b> AdamW lr ∈ {1e-3, 3e-3} × weight_decay ∈ {1e-4, 1e-2} by validation PR-AUC. Selected lr = 3e-3, wd = 1e-2.</li>
+<li><b>Early stopping</b> on validation PR-AUC (patience 6, max 40 epochs), with the best checkpoint restored. The run stopped at epoch 21 and restored epoch 15.</li>
+</ul>
+<figure><img src="fig/f03_cell44.png"><figcaption>Figure 2. Learning curves (seed 42). Validation curves are noisy because the validation attack mix differs from Train (e.g. DoS GoldenEye: 1.1k Train vs 3.8k Val flows). This is why the best checkpoint is restored rather than the last one.</figcaption></figure>
+
+<h3>4.2 Ablation: residual vs plain blocks</h3>
+<table class="t">
+<tr><th>Variant (seed 42)</th><th class="n">Params</th><th class="n">Best epoch</th><th class="n">Val PR-AUC</th><th class="n">Test PR-AUC</th></tr>
+<tr><td>Residual</td><td class="n">79,809</td><td class="n">15</td><td class="n">0.986</td><td class="n">0.951</td></tr>
+<tr><td>Plain (no skip)</td><td class="n">79,809</td><td class="n">7</td><td class="n">0.991</td><td class="n">0.941</td></tr>
+</table>
+<p>The residual model scores higher on Test but lower on Validation. With a single seed the difference is within run-to-run variance (3-seed std ≈ 0.006), so <b>we do not claim an accuracy gain</b>. Residual blocks are kept for their optimisation stability.</p>
+
+<h3>4.3 Validation-calibrated threshold</h3>
+<p>The same policy is used for every model: sweep all thresholds on Validation and pick the highest F1 subject to <b>validation FPR ≤ 1%</b>. The threshold is then locked for Test and Shift.
+For the MLP this gives t = 0.772. Compared with the default 0.5, validation false alarms drop from 1,310 to 482 (<b>−63%</b>, FPR 0.15%) and recall drops only from 90.6% to 89.5%.</p>
+<figure><img src="fig/f04_cell46.png"><figcaption>Figure 3. Validation threshold sweep (left) and recall vs FPR (right) for the MLP. The selected operating point is marked.</figcaption></figure>
+
+<h2>5. Part D: multi-seed benchmark, regime shift, error analysis</h2>
+<h3>5.1 Multi-seed results on the held-out Test set</h3>
+<p>Seeds 42, 1024 and 2026. Each run retrains on full Train, re-selects its threshold on Validation and is scored on Test. Values are mean ± std.
+F1 is computed over the two classes. Inference time is the median of 3 passes over the full Test set on the same CPU.</p>
+<table class="t">
+<tr><th>Model</th><th class="n">PR-AUC</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">Macro F1</th><th class="n">Weighted F1</th><th class="n">FPR</th><th class="n">Train (s)</th><th class="n">ms / 1k flows</th><th class="n">Size</th></tr>
+<tr><td>LogReg</td><td class="n">0.596 ± 0.000</td><td class="n">0.747 ± 0.000</td><td class="n">0.702 ± 0.000</td><td class="n">0.856 ± 0.000</td><td class="n">0.979 ± 0.000</td><td class="n">0.0098</td><td class="n">10.7 ± 0.1</td><td class="n">0.012</td><td class="n">65 coefs</td></tr>
+<tr><td>HGB</td><td class="n"><b>0.951 ± 0.008</b></td><td class="n">0.984 ± 0.001</td><td class="n">0.859 ± 0.002</td><td class="n">0.957 ± 0.000</td><td class="n">0.994 ± 0.000</td><td class="n">0.0006</td><td class="n">17.4 ± 0.5</td><td class="n">1.507</td><td class="n">9,300 leaves</td></tr>
+<tr><td>MLP</td><td class="n"><b>0.949 ± 0.006</b></td><td class="n">0.965 ± 0.025</td><td class="n">0.861 ± 0.041</td><td class="n">0.953 ± 0.010</td><td class="n">0.993 ± 0.001</td><td class="n">0.0013 ± 0.0009</td><td class="n">132.0 ± 28.3</td><td class="n">0.272</td><td class="n">79,809 params</td></tr>
+</table>
+<ul>
+<li><b>HGB and the MLP are statistically tied on PR-AUC.</b> Both are far ahead of LR, which cannot separate attacks that differ from benign traffic by <i>combinations</i> of features. For example, LR detects 0.2% of SSH-Patator, versus 96% for HGB and 93% for the MLP.</li>
+<li><b>Precision and stability.</b> HGB is more precise and ≈ 20× more stable across seeds at the operating point.</li>
+<li><b>Speed.</b> The MLP is the slowest to train but scores ≈ 5× faster than HGB.</li>
+</ul>
+
+<h3>5.2 Distribution / regime-shift stress test</h3>
+<p>Each model keeps its validation-locked threshold. <b>Note:</b> PR-AUC depends on prevalence. The DDoS slice is 58% attacks, so even a random classifier scores 0.58 there. Recall and FPR are therefore the comparable metrics across slices.</p>
+<table class="t">
+<tr><th>Model</th><th class="n">Test recall</th><th class="n">DDoS-day recall</th><th class="n">DDoS-day FPR</th><th class="n">Slow-network recall</th><th class="n">Slow-network FPR</th></tr>
+<tr><td>LogReg</td><td class="n">0.702</td><td class="n">0.273</td><td class="n">0.0027</td><td class="n">0.707</td><td class="n">0.0096</td></tr>
+<tr><td>HGB</td><td class="n">0.859</td><td class="n">0.311 ± 0.115</td><td class="n">0.0003</td><td class="n">0.861</td><td class="n">0.0002</td></tr>
+<tr><td>MLP</td><td class="n">0.861</td><td class="n"><b>0.540 ± 0.161</b></td><td class="n">0.0007</td><td class="n">0.867</td><td class="n">0.0013</td></tr>
+</table>
+<ul>
+<li><b>Unseen DDoS day (new attack type).</b> Every model loses recall, as expected for supervised detection of an unseen attack. The <b>MLP degrades most gracefully</b>, with FPR still ≤ 0.1%.
+  <ul>
+  <li>DDoS/LOIC resembles a scaled-up version of DoS Hulk, which is in Train. The MLP's smooth decision function interpolates from that region.</li>
+  <li>HGB's axis-aligned leaves assign low scores outside the regions it carved.</li>
+  <li>Seed variance on this slice is large for both models, so behaviour on unseen attacks is much less predictable than on Test.</li>
+  </ul></li>
+<li><b>Slow-network perturbation</b> (all time features ×2, all rate features ×0.5, applied to Test): no model degrades (|Δ| ≤ 0.01). After the signed-log transform, ×2 is a shift of ln 2 ≈ 0.69 against feature stds of 3–6, and the most informative features (packet sizes) are unchanged.</li>
+</ul>
+<figure><img src="fig/f06_cell56.png"><figcaption>Figure 4. PR-AUC, recall and FPR on Test vs the two shifted slices (mean ± std over 3 seeds).</figcaption></figure>
+
+<h3>5.3 Error analysis (seed-42 models)</h3>
+<figure><img src="fig/f07_cell59.png"><figcaption>Figure 5. Test confusion matrices at each model's validation-locked threshold.</figcaption></figure>
+<table class="t">
+<tr><th>Test label</th><th class="n">n</th><th class="n">In Train</th><th class="n">LogReg</th><th class="n">HGB</th><th class="n">MLP</th></tr>
+<tr><td>BENIGN (false-positive rate)</td><td class="n">327,888</td><td class="n">1,368,263</td><td class="n">0.0098</td><td class="n">0.0006</td><td class="n">0.0018</td></tr>
+<tr><td>PortScan</td><td class="n">7,177</td><td class="n">71,026</td><td class="n">0.973</td><td class="n">0.990</td><td class="n">0.995</td></tr>
+<tr><td>DoS GoldenEye</td><td class="n">5,362</td><td class="n">1,122</td><td class="n">0.463</td><td class="n">0.727</td><td class="n">0.672</td></tr>
+<tr><td>SSH-Patator</td><td class="n">630</td><td class="n">2,002</td><td class="n">0.002</td><td class="n">0.962</td><td class="n">0.925</td></tr>
+<tr><td>Bot</td><td class="n">316</td><td class="n">1,510</td><td class="n">0.022</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+<tr><td>Heartbleed</td><td class="n">11</td><td class="n">0</td><td class="n">0.000</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+</table>
+<p>The explanations below use nearest-neighbour geometry in the standardised feature space. The index is built over the full Train set.</p>
+<p><b>Case 1: rare or unseen attacks missed as BENIGN.</b></p>
+<ul>
+<li><b>Heartbleed</b> (0 Train flows) is <i>out of distribution</i>.
+  <ul>
+  <li>Its nearest Train neighbour is ≈ 200× further away than a typical benign test flow's (median 4.49 vs 0.020).</li>
+  <li>It lies 6–7 standard deviations out on packet-count features (huge, long TLS sessions on port 444).</li>
+  <li>All 5 nearest neighbours are benign bulk transfers, so the MLP outputs ≈ 0. HGB outputs ≈ 0.66, still below its 0.89 threshold.</li>
+  <li>No supervised model can detect a class with zero support. This calls for novelty/anomaly detection.</li>
+  </ul></li>
+<li><b>Bot</b> (Ares C&amp;C) lies <i>inside</i> the benign cloud.
+  <ul>
+  <li>92% of its nearest Train neighbours are benign, and its neighbour distance (0.011) is even smaller than that of benign flows.</li>
+  <li>The beacons are small periodic HTTP requests that look like keep-alives. The signal is periodicity <i>across</i> flows, which per-flow features do not contain.</li>
+  <li>With ≈ 900 benign flows per Bot flow in Train, the weighted loss still places the boundary on the benign side.</li>
+  </ul></li>
+</ul>
+<p><b>Case 2: high-volume or long benign flows causing false positives.</b></p>
+<ul>
+<li>The MLP raises 600 false positives (0.18% of benign). They are long (median 87 ms vs 22 ms), have more forward than backward packets, tiny forward payloads, <b>zero backward payload</b> and FIN flags. These are half-open or aborted connections.</li>
+<li>39% of their nearest Train neighbours are attacks (Slowhttptest 19%, DoS Hulk 17%), 2.4× the Train attack share. They sit on the boundary with slow-DoS clusters, which keep connections open with tiny payloads in the same way.</li>
+<li>They concentrate on Monday, the benign-only day with the most diverse background traffic.</li>
+</ul>
+<p><b>Case 3: the MLP and HGB disagree</b> (962 flows, 0.3% of Test).</p>
+<ul>
+<li>Disagreements occur where training data is sparse: the median nearest-neighbour distance is 0.207 vs 0.020 for rows where the models agree (≈ 10×). There, each model's inductive bias decides.</li>
+<li><b>HGB right, MLP wrong (825 flows):</b> mostly DoS GoldenEye, which is rare in Train. It is a narrow, axis-aligned pattern (low minimum packet length plus FIN) that HGB isolates with a few threshold splits, while the MLP only partially smooths it into the DoS Hulk region.</li>
+<li><b>MLP right, HGB wrong (137 flows):</b> PortScan and benign rows just past the edge of an HGB leaf, where a hard threshold flips the decision.</li>
+<li>The two models make different errors, so an ensemble is a natural next step.</li>
+</ul>
+
+<h2>6. Conclusions and limitations</h2>
+<ol>
+<li><b>Leakage control changes the picture.</b> With chronological per-capture blocks and cross-split de-duplication, PR-AUC ≈ 0.95 is a realistic estimate, well below the ≈ 0.99+ often reported with random splits.</li>
+<li><b>HGB and the residual MLP tie in-distribution.</b> HGB is more precise and stable. The MLP is faster at inference and generalises better to an unseen attack type.</li>
+<li><b>A linear model is insufficient</b> for CIC-IDS2017 (PR-AUC 0.60).</li>
+<li><b>Threshold calibration on validation</b> removed ~63% of false alarms at almost no recall cost.</li>
+<li><b>Remaining errors are structural.</b> They need anomaly detection and cross-flow (host / time-window) features, not a larger network.</li>
+</ol>
+<p><b>Limitations:</b></p>
+<ul>
+<li>Row order is used as a proxy for time, because this release has no timestamp.</li>
+<li>There is no embargo gap between split blocks.</li>
+<li>Validation contains only 5 attack types.</li>
+<li>Hyper-parameter grids ran on a 300k subsample.</li>
+<li>The ablation uses a single seed.</li>
+<li>CIC-IDS2017 itself has documented labelling issues (Engelen et al., 2021).</li>
+</ul>
+
+<h2>References and disclosure</h2>
+<ul class="small">
+<li>I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani. <i>Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization.</i> ICISSP 2018. Dataset: https://www.unb.ca/cic/datasets/ids-2017.html (CSV copy obtained from the Hugging Face mirror <code>c01dsnap/CIC-IDS2017</code>).</li>
+<li>G. Engelen, V. Rimmer, W. Joosen. <i>Troubleshooting an Intrusion Detection Dataset: the CICIDS2017 Case Study.</i> IEEE Security and Privacy Workshops, 2021.</li>
+<li>Libraries: PyTorch, scikit-learn, pandas, NumPy, matplotlib, seaborn.</li>
+</ul>
+<p class="small"><b>Generative-AI disclosure.</b> An AI coding assistant (Claude, Anthropic) was used to write the code, run the experiments and draft this report under the direction of the team.
+All numbers in this report are produced by the executed notebook in the repository above.</p>
+
+</body>
+</html>
